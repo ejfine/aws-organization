@@ -16,6 +16,10 @@ from pathlib import Path
 DEVCONTAINER_COMMENT_LINE_PREFIX = (
     "  // Devcontainer context hash (do not manually edit this, it's managed by a pre-commit hook): "
 )
+# Recognized before it is ever written, so that switching DEVCONTAINER_COMMENT_LINE_PREFIX to it later cannot leave a copy of this script that fails to find the line and inserts a duplicate
+GIT_HOOK_DEVCONTAINER_COMMENT_LINE_PREFIX = (
+    "  // Devcontainer context hash (do not manually edit this, it's managed by a git hook): "
+)
 
 DEVCONTAINER_COMMENT_LINE_SUFFIX = (
     " # spellchecker:disable-line"  # the typos hook can sometimes mess with the hash without this
@@ -80,11 +84,22 @@ def get_uv_lock_bytes_for_hashing(file_path: Path) -> bytes:
     return "".join(result).encode("utf-8")
 
 
+def expand_directories_to_files(paths: list[Path]) -> list[Path]:
+    files: list[Path] = []
+    for path in paths:
+        if not path.is_dir():
+            files.append(path)
+            continue
+        files.extend(child for child in path.rglob("*") if child.is_file())
+    return files
+
+
 def compute_adler32(repo_path: Path, files: list[str], extra_paths: list[Path] | None = None) -> int:
     """Compute an overall Adler-32 checksum of the provided files.
 
     The checksum incorporates both the file names and their contents. Files are processed in sorted order to ensure consistent ordering. Extra paths
-    are hashed after the main files, keyed by their string representation.
+    are hashed after the main files, keyed by their string representation; a directory among them contributes every file under it,
+    hidden files included.
     """
     checksum = 1  # Adler-32 default starting value
 
@@ -102,7 +117,7 @@ def compute_adler32(repo_path: Path, files: list[str], extra_paths: list[Path] |
             # Ignore symlinks that on windows sometimes get confused as being directories
             continue
 
-    for extra_path in sorted(extra_paths or []):
+    for extra_path in sorted(expand_directories_to_files(extra_paths or [])):
         checksum = zlib.adler32(str(extra_path).encode("utf-8"), checksum)
         checksum = zlib.adler32(extra_path.read_bytes().replace(b"\r\n", b"\n"), checksum)
 
@@ -116,7 +131,7 @@ def find_devcontainer_hash_line(lines: list[str]) -> tuple[int, str | None]:
             # Check the line above it
             if i > 0:
                 above_line = lines[i - 1]
-                if above_line.startswith(DEVCONTAINER_COMMENT_LINE_PREFIX):
+                if above_line.startswith((DEVCONTAINER_COMMENT_LINE_PREFIX, GIT_HOOK_DEVCONTAINER_COMMENT_LINE_PREFIX)):
                     part_after_prefix = above_line.split(": ", 1)[1]
                     part_before_suffix = part_after_prefix.split("#")[0]
                     current_hash = part_before_suffix.strip()
@@ -171,7 +186,10 @@ def main():
         nargs="*",
         type=Path,
         default=[],
-        help="Additional files to include in the hash (relative to CWD)",
+        help=(
+            "Additional files or directories to include in the hash (relative to CWD), read from disk whether git tracks them or not: "
+            ".gitignore does not apply, and a directory contributes every file under it, so pass the narrowest one"
+        ),
     )
     _ = parser.add_argument("--debug", action="store_true", help="Print all discovered Git-tracked files")
     _ = parser.add_argument(
