@@ -22,7 +22,7 @@ dependencies = [
     "pulumi-aws>=7.58.0",
     "pulumi-aws-native>=1.89.0",
     "pulumi-command>=1.3.0",
-    "ephemeral-pulumi-deploy>=0.0.9",
+    "ephemeral-pulumi-deploy>=0.0.10",
     "lab-auto-pulumi>=0.7.0",
     "boto3==1.44.7",
     "pydantic>=2.14.4",

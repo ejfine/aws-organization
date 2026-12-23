@@ -43,7 +43,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = "==1.44.7" },
-    { name = "ephemeral-pulumi-deploy", specifier = ">=0.0.9" },
+    { name = "ephemeral-pulumi-deploy", specifier = ">=0.0.10" },
     { name = "lab-auto-pulumi", specifier = ">=0.7.0" },
     { name = "pulumi", specifier = ">=3.280.0" },
     { name = "pulumi-aws", specifier = ">=7.58.0" },
@@ -656,18 +656,19 @@ wheels = [
 
 [[package]]
 name = "ephemeral-pulumi-deploy"
-version = "0.0.9"
+version = "0.0.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
+    { name = "botocore" },
     { name = "pulumi" },
     { name = "pulumi-aws" },
     { name = "pulumi-aws-native" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3c/5e/e5d499c02ddb2f689cd433006352d40017e8b5c2bbf76f3845e1ef31c689/ephemeral_pulumi_deploy-0.0.9.tar.gz", hash = "sha256:a46adc0d33d0b281d3451b9b66dd3346afa1a5a2194275e5f01d6c0d7a49889e", size = 11493, upload-time = "2026-11-14T16:27:12.062Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fd/31/9b7635f19cbb717f19ad62cab4c612fd5426d42cdd2585c1f5f296e2673a/ephemeral_pulumi_deploy-0.0.10.tar.gz", hash = "sha256:eba8d82b81a05b375f634512947a89f916bac3b421027d65ae1d7014b4a8039e", size = 15266, upload-time = "2026-12-22T17:23:14.557Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b8/1e/da02ffa6189a45ed0d81a60365a225015472c4fe80a83cbb38922e0034bf/ephemeral_pulumi_deploy-0.0.9-py3-none-any.whl", hash = "sha256:bb49fd7fff1c88144bc3a6c44d20fc58b829cdc9c16abd522a19223c8ff28ba2", size = 10101, upload-time = "2026-11-14T16:27:10.898Z" },
+    { url = "https://files.pythonhosted.org/packages/b0/b9/1f3b028bfa1f4ff4b251034ee46202f792e50a3881da7ad0b7d64997b2e2/ephemeral_pulumi_deploy-0.0.10-py3-none-any.whl", hash = "sha256:09331495133355e5cf6faa9c4a930f67c2636041c2abd9e13d8ea074f29b1912", size = 14385, upload-time = "2026-12-22T17:23:13.62Z" },
 ]
 
 [[package]]
