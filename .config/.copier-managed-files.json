@@ -23,6 +23,8 @@
         ".claude/package.json",
         ".claude/rules/claude-instructions.md",
         ".claude/rules/code-style.md",
+        ".claude/rules/pulumi-testing.md",
+        ".claude/rules/pulumi.md",
         ".claude/rules/python-testing.md",
         ".claude/rules/python.md",
         ".claude/rules/testing.md",
