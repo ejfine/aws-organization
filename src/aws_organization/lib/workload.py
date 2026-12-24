@@ -6,6 +6,7 @@
 # but if the change should be shared with other projects, please backport it to the template repo.
 # =====================================================================================================
 import logging
+from collections.abc import Iterable
 
 from ephemeral_pulumi_deploy.utils import common_tags
 from ephemeral_pulumi_deploy.utils import common_tags_native
@@ -52,13 +53,40 @@ def create_pulumi_kms_role_policy_args(kms_key_arn: str) -> iam.RolePolicyArgs:
     )
 
 
+class UnknownAccountSuffixError(ValueError):
+    def __init__(self, *, suffix: str, known_suffixes: list[str]):
+        super().__init__(
+            f"A lifecycle is given for account suffix {suffix!r}, but the workload only has accounts with these suffixes: {known_suffixes}"
+        )
+
+
 def resolve_account_lifecycles(
     *,
     account_name_suffixes: list[str],
     workload_lifecycle: WorkloadLifecycle,
-    overrides: dict[str, WorkloadLifecycle],
+    account_lifecycles: dict[str, WorkloadLifecycle],
 ) -> dict[str, WorkloadLifecycle]:
-    raise NotImplementedError
+    for suffix in account_lifecycles:
+        if suffix not in account_name_suffixes:
+            raise UnknownAccountSuffixError(suffix=suffix, known_suffixes=account_name_suffixes)
+    lifecycles: dict[str, WorkloadLifecycle] = {}
+    for suffix in account_name_suffixes:
+        if suffix in account_lifecycles:
+            lifecycles[suffix] = account_lifecycles[suffix]
+        else:
+            lifecycles[suffix] = workload_lifecycle
+    return lifecycles
+
+
+def workload_info_is_protected(*, lifecycles_of_all_accounts: Iterable[WorkloadLifecycle]) -> bool:
+    for lifecycle in lifecycles_of_all_accounts:
+        if lifecycle.protects_accounts:
+            return True
+    return False
+
+
+def _account_info(*, account: AwsAccount, lifecycle: WorkloadLifecycle) -> Output[AwsAccountInfo]:
+    return account.account_info_kwargs.apply(lambda kwargs: AwsAccountInfo(**kwargs, lifecycle=lifecycle))
 
 
 class AwsWorkload(ComponentResource):
@@ -78,18 +106,31 @@ class AwsWorkload(ComponentResource):
         kms_key_arn: str,
         central_infra_provider: Provider,
         lifecycle: WorkloadLifecycle = WorkloadLifecycle.ACTIVE,
+        account_lifecycles: dict[str, WorkloadLifecycle] | None = None,
     ):
         """Create the workload's accounts and what central infrastructure needs to deploy into them.
 
-        Until the lifecycle reaches CLOSING_ALLOWED, the accounts, the roles central infrastructure uses in them and the
-        workload's SSM entry are protected, so removing the workload, or renaming it or an account (which replaces the
-        account), fails instead of closing its accounts. Pulumi deletes the roles and the SSM entry before the account, so
-        protecting the account alone would leave it open but unreachable from central infrastructure when a deploy runs
-        without a preview. Pulumi keeps protection in the stack's state, so the deploy that sets CLOSING_ALLOWED has to
-        happen before the one that removes the workload.
+        Every account has the workload's lifecycle, except those given their own in account_lifecycles, which is keyed by
+        account name suffix. That allows closing one account while the rest of the workload stays in use.
+
+        Until an account's lifecycle reaches CLOSING_ALLOWED, the account and the roles central infrastructure uses in it
+        are protected, so removing or renaming the account (which replaces it), or the whole workload, fails instead of
+        closing it. The workload's SSM entry stays protected until every account has reached CLOSING_ALLOWED. Pulumi
+        deletes the roles and the SSM entry before the account, so protecting the account alone would leave it open but
+        unreachable from central infrastructure when a deploy runs without a preview. Pulumi keeps protection in the
+        stack's state, so the deploy that sets CLOSING_ALLOWED has to happen before the one that removes the account or
+        the workload.
         """
         super().__init__("labauto:aws-organization:AwsWorkload", workload_name, None)
-        protect = lifecycle.protects_accounts
+        if account_lifecycles is None:
+            account_lifecycles = {}
+        all_suffixes: list[str] = []
+        for suffixes in (prod_account_name_suffixes, staging_account_name_suffixes, dev_account_name_suffixes):
+            if suffixes is not None:
+                all_suffixes.extend(suffixes)
+        lifecycle_by_suffix = resolve_account_lifecycles(
+            account_name_suffixes=all_suffixes, workload_lifecycle=lifecycle, account_lifecycles=account_lifecycles
+        )
         self.preview_in_workload_account_assume_role_policy = preview_in_workload_account_assume_role_policy
         self.deploy_in_workload_account_assume_role_policy = deploy_in_workload_account_assume_role_policy
         self.kms_key_arn = kms_key_arn
@@ -97,11 +138,14 @@ class AwsWorkload(ComponentResource):
         self.prod_accounts: list[AwsAccount] = []
         self.staging_accounts: list[AwsAccount] = []
         self.dev_accounts: list[AwsAccount] = []
+        prod_account_infos: list[Output[AwsAccountInfo]] = []
+        staging_account_infos: list[Output[AwsAccountInfo]] = []
+        dev_account_infos: list[Output[AwsAccountInfo]] = []
 
-        for suffixes, ou, account_list in [
-            (prod_account_name_suffixes, prod_ou, self.prod_accounts),
-            (staging_account_name_suffixes, staging_ou, self.staging_accounts),
-            (dev_account_name_suffixes, dev_ou, self.dev_accounts),
+        for suffixes, ou, account_list, account_infos in [
+            (prod_account_name_suffixes, prod_ou, self.prod_accounts, prod_account_infos),
+            (staging_account_name_suffixes, staging_ou, self.staging_accounts, staging_account_infos),
+            (dev_account_name_suffixes, dev_ou, self.dev_accounts, dev_account_infos),
         ]:
             if suffixes is None:
                 continue
@@ -111,6 +155,8 @@ class AwsWorkload(ComponentResource):
             assert ou is not None
             for account_name_suffix in suffixes:
                 account_name = f"{workload_name}-{account_name_suffix}"
+                account_lifecycle = lifecycle_by_suffix[account_name_suffix]
+                protect = account_lifecycle.protects_accounts
                 account_resource = AwsAccount(
                     account_name=account_name,
                     ou=ou,
@@ -118,54 +164,8 @@ class AwsWorkload(ComponentResource):
                     protect=protect,
                 )
                 account_list.append(account_resource)
+                account_infos.append(_account_info(account=account_resource, lifecycle=account_lifecycle))
                 self._create_central_infra_roles(account_resource, account_name, protect=protect)
-        dev_account_data: list[Output[dict[str, str]]] = []
-        staging_account_data: list[Output[dict[str, str]]] = []
-        prod_account_data: list[Output[dict[str, str]]] = []
-        for data_list, account_list in [
-            (dev_account_data, self.dev_accounts),
-            (staging_account_data, self.staging_accounts),
-            (prod_account_data, self.prod_accounts),
-        ]:
-            data_list.extend([account.account_info_kwargs for account in account_list])
-
-        all_prod_accounts_resolved = Output.all(
-            *[
-                Output.all(account["id"], account["name"]).apply(lambda vals: {"id": vals[0], "name": vals[1]})
-                for account in prod_account_data
-            ]
-        )
-        all_staging_accounts_resolved = Output.all(
-            *[
-                Output.all(account["id"], account["name"]).apply(lambda vals: {"id": vals[0], "name": vals[1]})
-                for account in staging_account_data
-            ]
-        )
-        all_dev_accounts_resolved = Output.all(
-            *[
-                Output.all(account["id"], account["name"]).apply(lambda vals: {"id": vals[0], "name": vals[1]})
-                for account in dev_account_data
-            ]
-        )
-
-        def build_workload(
-            resolved_prod_accounts: list[dict[str, str]],
-            resolved_staging_accounts: list[dict[str, str]],
-            resolved_dev_accounts: list[dict[str, str]],
-        ) -> str:
-            # Convert resolved dicts to Pydantic AwsAccountInfo models
-            prod_accounts_info = [AwsAccountInfo(**acc) for acc in resolved_prod_accounts]
-            staging_accounts_info = [AwsAccountInfo(**acc) for acc in resolved_staging_accounts]
-            dev_accounts_info = [AwsAccountInfo(**acc) for acc in resolved_dev_accounts]
-
-            logical_workload = AwsLogicalWorkload(
-                name=workload_name,
-                prod_accounts=prod_accounts_info,
-                staging_accounts=staging_accounts_info,
-                dev_accounts=dev_accounts_info,
-            )
-
-            return logical_workload.model_dump_json()
 
         _ = ssm.Parameter(
             f"{workload_name}-workload-info-for-central-infra",
@@ -174,14 +174,23 @@ class AwsWorkload(ComponentResource):
             description="Hold the logical workload information so that Central Infra account can deploy various resources within them.",
             tags=common_tags(),
             value=Output.all(
-                all_prod_accounts_resolved, all_staging_accounts_resolved, all_dev_accounts_resolved
-            ).apply(lambda args: build_workload(*args)),
+                prod=Output.all(*prod_account_infos),
+                staging=Output.all(*staging_account_infos),
+                dev=Output.all(*dev_account_infos),
+            ).apply(
+                lambda tiers: AwsLogicalWorkload(
+                    name=workload_name,
+                    prod_accounts=tiers["prod"],
+                    staging_accounts=tiers["staging"],
+                    dev_accounts=tiers["dev"],
+                ).model_dump_json()
+            ),
             opts=ResourceOptions(
                 provider=central_infra_provider,
                 parent=central_infra_account,
                 delete_before_replace=True,
                 depends_on=[account.wait_after_account_create for account in self.all_accounts],
-                protect=protect,
+                protect=workload_info_is_protected(lifecycles_of_all_accounts=lifecycle_by_suffix.values()),
             ),
         )
 
