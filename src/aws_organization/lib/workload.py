@@ -6,13 +6,13 @@
 # but if the change should be shared with other projects, please backport it to the template repo.
 # =====================================================================================================
 import logging
-from enum import StrEnum
 
 from ephemeral_pulumi_deploy.utils import common_tags
 from ephemeral_pulumi_deploy.utils import common_tags_native
 from lab_auto_pulumi import WORKLOAD_INFO_SSM_PARAM_PREFIX
 from lab_auto_pulumi import AwsAccountInfo
 from lab_auto_pulumi import AwsLogicalWorkload
+from lab_auto_pulumi import WorkloadLifecycle
 from pulumi import ComponentResource
 from pulumi import Output
 from pulumi import ResourceOptions
@@ -50,25 +50,6 @@ def create_pulumi_kms_role_policy_args(kms_key_arn: str) -> iam.RolePolicyArgs:
         ).json,
         policy_name="InfraKmsDecrypt",
     )
-
-
-class WorkloadLifecycle(StrEnum):
-    """The steps a workload goes through, in order, from normal use to having its accounts closed.
-
-    Closing an account can't be undone after AWS's 90-day post-closure period, and its email address can never be used
-    again. Each step is its own deploy, and only the last allows the next deploy that removes the workload to close the
-    accounts. A step between these is planned, in which other repos clean up their resources in the accounts before
-    closing is allowed, which is why this isn't a boolean.
-    """
-
-    ACTIVE = "active"
-    CLOSING_ALLOWED = "closing_allowed"
-
-    @property
-    def protects_accounts(self) -> bool:
-        if self is WorkloadLifecycle.CLOSING_ALLOWED:
-            return False
-        return True
 
 
 class AwsWorkload(ComponentResource):

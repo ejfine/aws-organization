@@ -69,3 +69,7 @@ visibility = []
 
 [tool.uv]
 package = true
+
+[tool.uv.sources]
+# temporary, until version 0.8.0 of the library is released
+lab-auto-pulumi = { git = "https://github.com/LabAutomationAndScreening/lab-auto-pulumi.git", rev = "025b0497c196aa5a1e78b763be1249909792a777" }

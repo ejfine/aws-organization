@@ -44,7 +44,7 @@ dev = [
 requires-dist = [
     { name = "boto3", specifier = "==1.44.7" },
     { name = "ephemeral-pulumi-deploy", specifier = ">=0.0.10" },
-    { name = "lab-auto-pulumi", specifier = ">=0.7.0" },
+    { name = "lab-auto-pulumi", git = "https://github.com/LabAutomationAndScreening/lab-auto-pulumi.git?rev=025b0497c196aa5a1e78b763be1249909792a777" },
     { name = "pulumi", specifier = ">=3.280.0" },
     { name = "pulumi-aws", specifier = ">=7.58.0" },
     { name = "pulumi-aws-native", specifier = ">=1.89.0" },
@@ -734,8 +734,8 @@ wheels = [
 
 [[package]]
 name = "lab-auto-pulumi"
-version = "0.7.0"
-source = { registry = "https://pypi.org/simple" }
+version = "0.8.0"
+source = { git = "https://github.com/LabAutomationAndScreening/lab-auto-pulumi.git?rev=025b0497c196aa5a1e78b763be1249909792a777#025b0497c196aa5a1e78b763be1249909792a777" }
 dependencies = [
     { name = "boto3" },
     { name = "boto3-stubs", extra = ["ssm"] },
@@ -744,10 +744,6 @@ dependencies = [
     { name = "pulumi-aws" },
     { name = "pulumi-aws-native" },
     { name = "pydantic" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/70/5f/da31c2efd1f74e79cd61a63325739123c48d03c8466f7cf4fa34c3e634b0/lab_auto_pulumi-0.7.0.tar.gz", hash = "sha256:ceba924ed8a5da1844dfcdd092ce07237efd7e2bd5d9cecee3d11ac3c7ded7ac", size = 15038, upload-time = "2026-10-22T11:48:18.561Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/97/2f/af76f5fd159446dcd35b19228fef59d4f54af68108f1df6275ef0e4b4505/lab_auto_pulumi-0.7.0-py3-none-any.whl", hash = "sha256:7977d3d7edc1576e986cbd03518f8deb9b44827065767e317dc8181555faf92c", size = 16366, upload-time = "2026-10-22T11:48:17.702Z" },
 ]
 
 [[package]]
