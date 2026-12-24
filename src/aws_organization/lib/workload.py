@@ -52,6 +52,15 @@ def create_pulumi_kms_role_policy_args(kms_key_arn: str) -> iam.RolePolicyArgs:
     )
 
 
+def resolve_account_lifecycles(
+    *,
+    account_name_suffixes: list[str],
+    workload_lifecycle: WorkloadLifecycle,
+    overrides: dict[str, WorkloadLifecycle],
+) -> dict[str, WorkloadLifecycle]:
+    raise NotImplementedError
+
+
 class AwsWorkload(ComponentResource):
     def __init__(  # noqa: PLR0913 # yes, this is a lot of arguments, but they're all kwargs
         self,
