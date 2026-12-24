@@ -6,6 +6,7 @@
 # but if the change should be shared with other projects, please backport it to the template repo.
 # =====================================================================================================
 import logging
+from enum import StrEnum
 
 from ephemeral_pulumi_deploy.utils import common_tags
 from ephemeral_pulumi_deploy.utils import common_tags_native
@@ -51,6 +52,25 @@ def create_pulumi_kms_role_policy_args(kms_key_arn: str) -> iam.RolePolicyArgs:
     )
 
 
+class WorkloadLifecycle(StrEnum):
+    """The steps a workload goes through, in order, from normal use to having its accounts closed.
+
+    Closing an account can't be undone after AWS's 90-day post-closure period, and its email address can never be used
+    again. Each step is its own deploy, and only the last allows the next deploy that removes the workload to close the
+    accounts. A step between these is planned, in which other repos clean up their resources in the accounts before
+    closing is allowed, which is why this isn't a boolean.
+    """
+
+    ACTIVE = "active"
+    CLOSING_ALLOWED = "closing_allowed"
+
+    @property
+    def protects_accounts(self) -> bool:
+        if self is WorkloadLifecycle.CLOSING_ALLOWED:
+            return False
+        return True
+
+
 class AwsWorkload(ComponentResource):
     def __init__(  # noqa: PLR0913 # yes, this is a lot of arguments, but they're all kwargs
         self,
@@ -67,8 +87,19 @@ class AwsWorkload(ComponentResource):
         preview_in_workload_account_assume_role_policy: Output[GetPolicyDocumentResult],
         kms_key_arn: str,
         central_infra_provider: Provider,
+        lifecycle: WorkloadLifecycle = WorkloadLifecycle.ACTIVE,
     ):
+        """Create the workload's accounts and what central infrastructure needs to deploy into them.
+
+        Until the lifecycle reaches CLOSING_ALLOWED, the accounts, the roles central infrastructure uses in them and the
+        workload's SSM entry are protected, so removing the workload, or renaming it or an account (which replaces the
+        account), fails instead of closing its accounts. Pulumi deletes the roles and the SSM entry before the account, so
+        protecting the account alone would leave it open but unreachable from central infrastructure when a deploy runs
+        without a preview. Pulumi keeps protection in the stack's state, so the deploy that sets CLOSING_ALLOWED has to
+        happen before the one that removes the workload.
+        """
         super().__init__("labauto:aws-organization:AwsWorkload", workload_name, None)
+        protect = lifecycle.protects_accounts
         self.preview_in_workload_account_assume_role_policy = preview_in_workload_account_assume_role_policy
         self.deploy_in_workload_account_assume_role_policy = deploy_in_workload_account_assume_role_policy
         self.kms_key_arn = kms_key_arn
@@ -94,9 +125,10 @@ class AwsWorkload(ComponentResource):
                     account_name=account_name,
                     ou=ou,
                     parent=self,
+                    protect=protect,
                 )
                 account_list.append(account_resource)
-                self._create_central_infra_roles(account_resource, account_name)
+                self._create_central_infra_roles(account_resource, account_name, protect=protect)
         dev_account_data: list[Output[dict[str, str]]] = []
         staging_account_data: list[Output[dict[str, str]]] = []
         prod_account_data: list[Output[dict[str, str]]] = []
@@ -159,10 +191,11 @@ class AwsWorkload(ComponentResource):
                 parent=central_infra_account,
                 delete_before_replace=True,
                 depends_on=[account.wait_after_account_create for account in self.all_accounts],
+                protect=protect,
             ),
         )
 
-    def _create_central_infra_roles(self, account_resource: AwsAccount, account_name: str):
+    def _create_central_infra_roles(self, account_resource: AwsAccount, account_name: str, *, protect: bool):
         provider_role_arn = account_resource.account.id.apply(
             lambda x: f"arn:aws:iam::{x}:role/{DEFAULT_ORG_ACCESS_ROLE_NAME}"
         )
@@ -179,7 +212,7 @@ class AwsWorkload(ComponentResource):
             assume_role_policy_document=self.deploy_in_workload_account_assume_role_policy.json,
             managed_policy_arns=["arn:aws:iam::aws:policy/AdministratorAccess"],
             tags=common_tags_native(),
-            opts=ResourceOptions(provider=account_provider, parent=account_resource),
+            opts=ResourceOptions(provider=account_provider, parent=account_resource, protect=protect),
         )
         _ = iam.Role(  # TODO: DRY this up with the one in program.py. and also add the necessary S3 permissions for preview
             f"central-infra-repo-preview-in-{account_name}",
@@ -188,7 +221,7 @@ class AwsWorkload(ComponentResource):
             managed_policy_arns=["arn:aws:iam::aws:policy/ReadOnlyAccess"],
             policies=[create_pulumi_kms_role_policy_args(self.kms_key_arn)],
             tags=common_tags_native(),
-            opts=ResourceOptions(provider=account_provider, parent=account_resource),
+            opts=ResourceOptions(provider=account_provider, parent=account_resource, protect=protect),
         )
 
     @property

@@ -56,13 +56,19 @@ class AwsAccount(ComponentResource):
         ou: organizations.OrganizationalUnit,
         parent: Resource | None = None,
         account_depends_on: Sequence[Resource] | None = None,
+        protect: bool = True,
     ):
         super().__init__("labauto:aws-organization:AwsAccount", account_name, None, opts=ResourceOptions(parent=parent))
         if account_depends_on is not None:
             account_depends_on = []
         self.account = organizations.Account(
             account_name,
-            opts=ResourceOptions(parent=self, depends_on=account_depends_on),
+            opts=ResourceOptions(
+                parent=self,
+                depends_on=account_depends_on,
+                # Deleting this resource closes the AWS account, and its email address can never be used again.
+                protect=protect,
+            ),
             account_name=account_name,
             email=f"{ACCOUNT_EMAIL_PREFIX}+{account_name}@{ACCOUNT_EMAIL_DOMAIN}",
             parent_ids=[ou.id],
