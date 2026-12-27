@@ -35,7 +35,7 @@ dev = [
 
 
     # Managed by upstream template
-    "pyrefly==1.4.0",
+    "pyrefly==1.5.3",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-randomly>=5.1.0",
